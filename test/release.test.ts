@@ -5,44 +5,16 @@ import {
   isNpmSetupError,
   npmSetupInstructions,
   planRelease,
-  publishedVersions,
-  type JsrMeta,
 } from "../scripts/release.ts";
 
-test("a version on neither registry publishes to both", () => {
-  assert.deepEqual(
-    planRelease({ version: "0.2.0", npmVersions: [], jsrVersions: ["0.1.5"] }),
-    { npm: true, jsr: true },
-  );
+test("a version not on npm publishes there", () => {
+  assert.deepEqual(planRelease({ version: "0.2.0", npmVersions: ["0.1.5"] }), { npm: true });
 });
 
-test("a version already on npm is not re-published there", () => {
-  assert.deepEqual(
-    planRelease({ version: "0.2.0", npmVersions: ["0.2.0"], jsrVersions: [] }),
-    { npm: false, jsr: true },
-  );
-});
-
-test("a version already on JSR is not re-published there", () => {
-  assert.deepEqual(
-    planRelease({ version: "0.2.0", npmVersions: [], jsrVersions: ["0.2.0", "0.1.5"] }),
-    { npm: true, jsr: false },
-  );
-});
-
-test("a version on both registries publishes nothing", () => {
-  assert.deepEqual(
-    planRelease({ version: "0.1.5", npmVersions: ["0.1.5"], jsrVersions: ["0.1.5"] }),
-    { npm: false, jsr: false },
-  );
-});
-
-test("publishedVersions includes latest even if versions is empty", () => {
-  assert.deepEqual(publishedVersions({ latest: "0.1.1" }), ["0.1.1"]);
-  assert.deepEqual(publishedVersions({ versions: { "0.1.0": {}, "0.1.1": {} } }).sort(), [
-    "0.1.0",
-    "0.1.1",
-  ]);
+test("a version already on npm is not re-published", () => {
+  assert.deepEqual(planRelease({ version: "0.2.0", npmVersions: ["0.1.5", "0.2.0"] }), {
+    npm: false,
+  });
 });
 
 test("registry rejections that a human must fix count as setup errors", () => {

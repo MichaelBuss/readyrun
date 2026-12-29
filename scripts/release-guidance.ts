@@ -10,10 +10,29 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export type JsrPublish = {
+export type PublishedFiles = {
   include: readonly string[];
   exclude: readonly string[];
 };
+
+// What a PR can change that ends up in the npm tarball. package.json `files`
+// names the tarball; its build output directory (`dist`) is not in git, so it
+// is traced back to the sources tsconfig.build.json compiles into it.
+export function publishedFilesFrom(
+  files: readonly string[],
+  build: { compilerOptions?: { outDir?: string }; include?: readonly string[]; exclude?: readonly string[] },
+): PublishedFiles {
+  const outDir = (build.compilerOptions?.outDir ?? "dist").replace(/^\.\//, "");
+  const include = files.flatMap((entry) =>
+    entry.replace(/^\.\//, "") === outDir
+      ? (build.include ?? []).map((dir) => `${dir}/**/*.ts`)
+      : [entry],
+  );
+  return {
+    include: [...include, "package.json"],
+    exclude: ["**/*.test.ts", ...(build.exclude ?? []).map((dir) => `${dir}/**`)],
+  };
+}
 
 export type BumpKind = "patch" | "minor" | "major";
 
@@ -58,7 +77,7 @@ export function globMatch(pattern: string, file: string): boolean {
   return new RegExp(`${source}$`).test(normalized);
 }
 
-export function isPublishedPath(file: string, publish: JsrPublish): boolean {
+export function isPublishedPath(file: string, publish: PublishedFiles): boolean {
   const normalized = file.replaceAll("\\", "/").replace(/^\.\//, "");
   const included = publish.include.some((pattern) => globMatch(pattern, normalized));
   if (!included) {
@@ -98,7 +117,7 @@ export type Guidance = {
 
 export function guidance(input: {
   changedFiles: readonly string[];
-  publish: JsrPublish;
+  publish: PublishedFiles;
   package: string;
   changesets: readonly ChangesetEntry[];
   closesIssue: boolean;
@@ -201,19 +220,23 @@ async function writeGithubOutput(result: Guidance): Promise<void> {
 }
 
 export async function releaseGuidanceCli(argv: readonly string[]): Promise<number> {
-  const jsrPath = flag(argv, "--jsr") ?? "jsr.json";
+  const packagePath = flag(argv, "--package") ?? "package.json";
+  const buildPath = flag(argv, "--build") ?? "tsconfig.build.json";
   const changedPath = flag(argv, "--changed-files");
   const body = flag(argv, "--pr-body") ?? process.env.PR_BODY ?? "";
   if (changedPath === undefined) {
     process.stderr.write(
-      "Usage: node scripts/release-guidance.ts --jsr jsr.json --changed-files changed.txt [--pr-body body.md]\n",
+      "Usage: node scripts/release-guidance.ts --package package.json --build tsconfig.build.json --changed-files changed.txt [--pr-body body.md]\n",
     );
     return 1;
   }
-  const jsr = JSON.parse(await readFile(jsrPath, "utf8")) as {
+  const pkg = JSON.parse(await readFile(packagePath, "utf8")) as {
     name: string;
-    publish: JsrPublish;
+    files: string[];
   };
+  const build = JSON.parse(await readFile(buildPath, "utf8")) as Parameters<
+    typeof publishedFilesFrom
+  >[1];
   const changedFiles = (await readFile(changedPath, "utf8"))
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -233,8 +256,8 @@ export async function releaseGuidanceCli(argv: readonly string[]): Promise<numbe
   }
   const result = guidance({
     changedFiles,
-    publish: jsr.publish,
-    package: jsr.name,
+    publish: publishedFilesFrom(pkg.files, build),
+    package: pkg.name,
     changesets,
     closesIssue: closesIssue(body),
   });

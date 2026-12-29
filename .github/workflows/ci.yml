@@ -18,7 +18,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npx jsr publish --dry-run
+      - run: npm pack --dry-run
 
   release-guidance:
     if: github.event.pull_request.user.login != 'github-actions[bot]'
@@ -41,7 +41,8 @@ jobs:
           set -euo pipefail
           git diff --name-only "$BASE_SHA" HEAD > /tmp/changed.txt
           node scripts/release-guidance.ts \
-            --jsr jsr.json \
+            --package package.json \
+            --build tsconfig.build.json \
             --changed-files /tmp/changed.txt
       - name: Post release guidance as an informational PR comment
         env:

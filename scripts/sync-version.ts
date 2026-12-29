@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The version-sync invariant: package.json is the version's single source of
-// truth; jsr.json and package-lock.json always carry the identical version
-// after this script runs. Changesets only writes package.json, so `npm run
+// truth; package-lock.json always carries the identical version after this
+// script runs. Changesets only writes package.json, so `npm run
 // version` chains this after `changeset version`.
 
 import { existsSync, realpathSync } from "node:fs";
@@ -17,23 +17,17 @@ export type Lockfile = Versioned & {
 
 export type SyncInput = {
   pkg: Versioned;
-  jsr: Versioned;
   lock?: Lockfile;
 };
 
 export type SyncResult = {
-  jsr: Versioned;
   lock?: Lockfile;
   changed: readonly string[];
 };
 
-export function syncVersions({ pkg, jsr, lock }: SyncInput): SyncResult {
+export function syncVersions({ pkg, lock }: SyncInput): SyncResult {
   const version = pkg.version;
   const changed: string[] = [];
-  if (jsr.version !== version) {
-    jsr.version = version;
-    changed.push("jsr.json");
-  }
   if (lock !== undefined && lock.version !== version) {
     lock.version = version;
     if (lock.packages?.[""] !== undefined) {
@@ -41,7 +35,7 @@ export function syncVersions({ pkg, jsr, lock }: SyncInput): SyncResult {
     }
     changed.push("package-lock.json");
   }
-  return { jsr, lock, changed };
+  return { lock, changed };
 }
 
 function isCliEntry(): boolean {
@@ -59,15 +53,11 @@ function isCliEntry(): boolean {
 export async function syncVersionCli(): Promise<number> {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..");
   const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as Versioned;
-  const jsr = JSON.parse(await readFile(join(root, "jsr.json"), "utf8")) as Versioned;
   const lockPath = join(root, "package-lock.json");
   const lock = existsSync(lockPath)
     ? (JSON.parse(await readFile(lockPath, "utf8")) as Lockfile)
     : undefined;
-  const result = syncVersions({ pkg, jsr, lock });
-  if (result.changed.includes("jsr.json")) {
-    await writeFile(join(root, "jsr.json"), `${JSON.stringify(jsr, null, 2)}\n`);
-  }
+  const result = syncVersions({ pkg, lock });
   if (lock !== undefined && result.changed.includes("package-lock.json")) {
     await writeFile(lockPath, `${JSON.stringify(lock, null, 2)}\n`);
   }
