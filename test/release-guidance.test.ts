@@ -8,26 +8,31 @@ import {
   isPublishedPath,
   parseChangeset,
   type ChangesetEntry,
-  type JsrPublish,
+  publishedFilesFrom,
 } from "../scripts/release-guidance.ts";
 
-const publish = JSON.parse(
-  await readFile(new URL("../jsr.json", import.meta.url), "utf8"),
-) as { name: string; publish: JsrPublish };
+const pkg = JSON.parse(
+  await readFile(new URL("../package.json", import.meta.url), "utf8"),
+) as { name: string; files: string[] };
+const build = JSON.parse(
+  await readFile(new URL("../tsconfig.build.json", import.meta.url), "utf8"),
+) as Parameters<typeof publishedFilesFrom>[1];
+const publish = { name: pkg.name, publish: publishedFilesFrom(pkg.files, build) };
 
-test("jsr.json include/exclude decide which PR files are the published package", () => {
+test("package.json files and tsconfig.build.json decide which PR files are the published package", () => {
   assert.equal(isPublishedPath("src/init.ts", publish.publish), true);
   assert.equal(isPublishedPath("src/adapters/github.ts", publish.publish), true);
   assert.equal(isPublishedPath("README.md", publish.publish), true);
   assert.equal(isPublishedPath("LICENSE", publish.publish), true);
-  assert.equal(isPublishedPath("jsr.json", publish.publish), true);
+  assert.equal(isPublishedPath("package.json", publish.publish), true);
+  assert.equal(isPublishedPath("src/init.test.ts", publish.publish), false);
   assert.equal(isPublishedPath("src/testing/mod.ts", publish.publish), false);
   assert.equal(isPublishedPath("test/init.test.ts", publish.publish), false);
-  assert.equal(isPublishedPath("docs/adr/0020-jsr-only-not-npmjs.md", publish.publish), false);
+  assert.equal(isPublishedPath("docs/adr/0001-separate-package-github-and-linear.md", publish.publish), false);
   assert.equal(isPublishedPath(".github/workflows/ci.yml", publish.publish), false);
 });
 
-test("globMatch handles jsr.json include and exclude patterns", () => {
+test("globMatch handles include and exclude patterns", () => {
   assert.equal(globMatch("src/**/*.ts", "src/init.ts"), true);
   assert.equal(globMatch("src/**/*.ts", "src/adapters/github.ts"), true);
   assert.equal(globMatch("**/*.test.ts", "test/init.test.ts"), true);

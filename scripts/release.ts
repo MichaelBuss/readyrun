@@ -4,8 +4,8 @@
 // right after the Version Packages PR merges — but any other main merge lands
 // here too, so everything is idempotent: a version already on a registry is
 // skipped, the tag and GitHub Release are only created when missing. npm
-// publishes via trusted publishing (OIDC, --provenance); JSR publishes via
-// OIDC as it always has. When npm publishing is not configured yet, the
+// publishes via trusted publishing (OIDC, --provenance). JSR is retired: the
+// package is published to npm only. When npm publishing is not configured yet, the
 // failure is instructive: exact human setup steps, never a silent skip, never
 // an opaque error.
 
@@ -15,29 +15,14 @@ import { appendFile, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export type JsrMeta = {
-  latest?: string;
-  versions?: Record<string, unknown>;
-};
-
-export type ReleasePlan = { npm: boolean; jsr: boolean };
-
-export function publishedVersions(meta: JsrMeta): string[] {
-  const versions = new Set(Object.keys(meta.versions ?? {}));
-  if (meta.latest !== undefined && meta.latest !== "") {
-    versions.add(meta.latest);
-  }
-  return [...versions];
-}
+export type ReleasePlan = { npm: boolean };
 
 export function planRelease(input: {
   version: string;
   npmVersions: readonly string[];
-  jsrVersions: readonly string[];
 }): ReleasePlan {
   return {
     npm: !input.npmVersions.includes(input.version),
-    jsr: !input.jsrVersions.includes(input.version),
   };
 }
 
@@ -101,26 +86,6 @@ async function npmVersions(name: string): Promise<string[] | undefined> {
     try {
       const parsed = JSON.parse(result.stdout) as string[] | string;
       return Array.isArray(parsed) ? parsed : [parsed];
-    } catch {
-      continue;
-    }
-  }
-  return undefined;
-}
-
-async function jsrVersions(name: string): Promise<string[] | undefined> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt > 0) {
-      await sleep(attempt * 2000);
-    }
-    try {
-      const response = await fetch(`https://jsr.io/${name}/meta.json`);
-      if (response.status === 404) {
-        return [];
-      }
-      if (response.ok) {
-        return publishedVersions((await response.json()) as JsrMeta);
-      }
     } catch {
       continue;
     }
@@ -209,55 +174,31 @@ export async function releaseCli(): Promise<number> {
     process.stderr.write(`Cannot determine what npm already has for ${name}; not risking a double publish.\n`);
     return 1;
   }
-  const onJsr = await jsrVersions(name);
-  if (onJsr === undefined) {
-    process.stderr.write(`Cannot fetch jsr.io metadata for ${name}; not risking a double publish.\n`);
-    return 1;
-  }
 
-  const plan = planRelease({ version, npmVersions: onNpm, jsrVersions: onJsr });
-  if (!plan.npm && !plan.jsr) {
-    process.stdout.write(`${name}@${version} is already on npm and JSR; ensuring tag and release exist.\n`);
+  const plan = planRelease({ version, npmVersions: onNpm });
+  if (!plan.npm) {
+    process.stdout.write(`${name}@${version} is already on npm; ensuring tag and release exist.\n`);
     const tagged = ensureTag(version);
     const released = await ensureGithubRelease(version);
     process.stdout.write(tagged && released ? "Nothing to publish; tag and release are in place.\n" : "Tag or release could not be ensured.\n");
     return tagged && released ? 0 : 1;
   }
 
-  // The registries ship independently: a failure at one does not block the
-  // other, and every failure is reported before the run goes red.
-  const failures: string[] = [];
-
-  if (plan.npm) {
-    process.stdout.write(`Publishing ${name}@${version} to npm with provenance.\n`);
-    const publish = sh("npm", ["publish", "--provenance", "--access", "public"]);
-    if (publish.status !== 0 && isNpmAlreadyPublished(publish.stderr)) {
-      process.stdout.write(
-        `npm already has ${name}@${version} (a prior run got there first); skipping.\n`,
-      );
-    } else if (publish.status !== 0) {
-      process.stderr.write(publish.stderr);
-      failures.push(`npm publish failed`);
-      if (isNpmSetupError(publish.stderr)) {
-        const instructions = npmSetupInstructions(name, version);
-        process.stdout.write(`\n${instructions}\n`);
-        await appendSummary(`## npm publish needs human setup\n\n${instructions}\n`);
-        await commentOnMergedPr(instructions);
-      }
+  process.stdout.write(`Publishing ${name}@${version} to npm with provenance.\n`);
+  const publish = sh("npm", ["publish", "--provenance", "--access", "public"]);
+  if (publish.status !== 0 && isNpmAlreadyPublished(publish.stderr)) {
+    process.stdout.write(
+      `npm already has ${name}@${version} (a prior run got there first); skipping.\n`,
+    );
+  } else if (publish.status !== 0) {
+    process.stderr.write(publish.stderr);
+    if (isNpmSetupError(publish.stderr)) {
+      const instructions = npmSetupInstructions(name, version);
+      process.stdout.write(`\n${instructions}\n`);
+      await appendSummary(`## npm publish needs human setup\n\n${instructions}\n`);
+      await commentOnMergedPr(instructions);
     }
-  }
-
-  if (plan.jsr) {
-    process.stdout.write(`Publishing ${name}@${version} to JSR.\n`);
-    const publish = sh("npx", ["jsr", "publish"]);
-    if (publish.status !== 0) {
-      process.stderr.write(publish.stderr);
-      failures.push(`JSR publish failed`);
-    }
-  }
-
-  if (failures.length > 0) {
-    process.stderr.write(`${failures.join("; ")}; ${name}@${version} is not fully released.\n`);
+    process.stderr.write(`npm publish failed; ${name}@${version} is not released.\n`);
     return 1;
   }
 
@@ -271,7 +212,7 @@ export async function releaseCli(): Promise<number> {
     process.stderr.write(`Published and tagged, but the GitHub Release for v${version} could not be created.\n`);
     return 1;
   }
-  process.stdout.write(`Released ${name}@${version}: npm, JSR, tag v${version}, GitHub Release.\n`);
+  process.stdout.write(`Released ${name}@${version}: npm, tag v${version}, GitHub Release.\n`);
   return 0;
 }
 

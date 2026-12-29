@@ -6,7 +6,7 @@ This repo is the product. It is not SpeechDeck. SpeechDeck (and later Trackunit)
 
 Spec: [`docs/specs/readyrun-v0.md`](./docs/specs/readyrun-v0.md). Language: [`GLOSSARY.md`](./GLOSSARY.md). Decisions: [`docs/adr/`](./docs/adr/).
 
-Package: `@readyrun/readyrun` on [npm](https://www.npmjs.com/package/@readyrun/readyrun) and [JSR](https://jsr.io/@readyrun/readyrun), always at the same version. A **Consumer** installs it, then writes `readyrun.config.ts`. Requires Node ≥ 24.
+Package: [`@readyrun/readyrun` on npm](https://www.npmjs.com/package/@readyrun/readyrun). It is no longer published to JSR; the old JSR package stays at 0.3.0 and gets no updates. A **Consumer** installs it, then writes `readyrun.config.ts`. Requires Node ≥ 24.
 
 ```sh
 npm install @readyrun/readyrun
@@ -166,38 +166,6 @@ npx readyrun init
 npx readyrun init --answers answers.json
 npx readyrun doctor
 npx readyrun run --max 5
-```
-
-Installed through JSR instead? JSR's npm-compat tarball strips `bin`, so `readyrun` is not on PATH. Run the `cli` export as a program (Deno):
-
-```sh
-deno run -A jsr:@readyrun/readyrun/cli init
-deno run -A jsr:@readyrun/readyrun/cli init --answers answers.json
-deno run -A jsr:@readyrun/readyrun/cli doctor
-deno run -A jsr:@readyrun/readyrun/cli run --max 5
-```
-
-Or with pnpm/npm/yarn against a JSR install, import the `cli` export from a two-line wrapper script and call that from a `package.json` script:
-
-```js
-// readyrun-cli.mjs
-import { cli } from "@readyrun/readyrun/cli";
-process.exitCode = await cli({ argv: process.argv.slice(2) });
-```
-
-```json
-{
-  "scripts": {
-    "readyrun": "node readyrun-cli.mjs"
-  }
-}
-```
-
-```sh
-pnpm readyrun init
-pnpm readyrun init --answers answers.json
-pnpm readyrun doctor
-pnpm readyrun run --max 5
 ```
 
 From this repo, `npm run readyrun` runs `src/cli.ts` directly (Node 24). The published `bin` points at `dist/cli.js`: `npm run build` compiles `src/` to `dist/`, and `npm pack`/`npm publish` build first via `prepack`.
