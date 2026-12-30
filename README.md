@@ -160,6 +160,14 @@ Three modes ship. `family-pr` publishes a completed family — a parent whose ch
 
 Deliver reconciles rather than performs: every artifact is keyed by a head-branch name derived from **Tracker** identity (`readyrun/deliver/<id>`), so a retried delivery finds its own half-done work and finishes it — it opens nothing twice and rewrites nothing. `deliver --preview` prices the whole thing read-only first: what would be pushed, which pull requests opened, on which bases. Pull requests are born from `--draft` and `--label`; their life afterwards is your pipeline's. Forge access rides the credentials you already have — git push and `gh` — and a forgeless **Tracker** such as Linear refuses the pull-request modes by name (`main` works everywhere). The **Launcher** (bare `readyrun` on a TTY) asks first what to assemble — a **Run** or a **Delivery** — and walks the same flow.
 
+**When a pull request comes back from review or CI with feedback, will ReadyRun address it on its own?**
+
+No — and that is the deliberate shape, not a missing feature. A **Run** is batch work that ends; watching a pull request and reacting to what comes back is a daemon that feeds itself, and [ADR 0033](./docs/adr/0033-run-branch-stays-local-and-the-handoff-is-a-report.md) declined to make the loop a writer to shared infrastructure, while [ADR 0048](./docs/adr/0048-delivery-is-a-second-command-over-the-run-branch.md) assigns a pull request's life after creation — review rounds included — to your pipeline. The readyrun-native answer is that feedback becomes **Tickets**: a review-shaped **Ticket** is just a **Ticket** ([#2](https://github.com/MichaelBuss/readyrun/issues/2)), and the **Frontier** is already the queue that makes the next round boring. So when CI or a machine reviewer finishes, the glue is yours, and it is small:
+
+1. A small script in your pipeline converts the reviewer's comments into **Tickets** on the **Tracker**, labeled `review-fix` (a **Tracker Adapter** shows the shape of writing to the Tracker).
+2. Name that label in your Frontier selector — `labels:` on the tracker in `readyrun.config.ts` for GitHub; Linear selects by state, label or project ([ADR 0016](./docs/adr/0016-frontier-is-unblocked-plus-selector.md)) — and `readyrun run`. A by-label model map can route those **Tickets** to a different model than implementation work.
+3. Nothing fires the next round by itself. You — or your pipeline, on your schedule — decide when review feedback earns another **Run**, and that boundary is the brake that keeps an unattended loop from answering its own reviewer forever.
+
 An npm install puts `readyrun` on PATH (the npm tarball ships compiled JavaScript — Node refuses to strip types under `node_modules`, so the published sources cannot be the entry points):
 ```sh
 npx readyrun init
